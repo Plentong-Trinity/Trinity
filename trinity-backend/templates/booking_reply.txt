@@ -1,0 +1,31 @@
+Subject: Booking Update - {{.BookingReference}} | {{.BookingStatus}}
+
+Dear {{.ApplicantName}},
+
+Thank you for submitting your booking request to Trinity.
+
+We would like to inform you that your booking request has been updated.
+
+**BOOKING INFORMATION**
+
+Booking Reference: {{.BookingReference}}
+Booking Status: {{.BookingStatus}}
+Venue: {{.Venue}}
+Booking Date: {{.BookingDate}}
+Start Time: {{.StartTime}}
+End Time: {{.EndTime}}
+
+**ADMIN REPLY**
+
+{{.AdminReply}}
+
+**ADDITIONAL INFORMATION**
+
+{{.AdditionalInfo}}
+
+If you have any questions or require further clarification, please contact our administration team.
+
+Thank you.
+
+Best regards,
+Trinity Administration Team

@@ -61,6 +61,7 @@ type RoomBooking = {
   participants: number
   status: BookingStatus
   denial_reason?: string
+  notification_error?: string
 }
 
 type Bulletin = {
@@ -236,7 +237,7 @@ export default function AdminPage() {
       setBookings((current) => current.map((booking) =>
         booking.id === updatedBooking.id ? updatedBooking : booking
       ))
-      setBookingError(null)
+      setBookingError(updatedBooking.notification_error ?? null)
       setPendingBookingAction(null)
     } catch (error) {
       setBookingError(error instanceof Error ? error.message : "Could not update this booking.")

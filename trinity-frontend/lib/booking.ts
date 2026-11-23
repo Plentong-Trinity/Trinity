@@ -16,6 +16,7 @@ export interface BookingPayload {
 export interface BookingResponse {
   message: string
   booking_id: string
+  notification_error?: string
   data: {
     name: string
     phone: string

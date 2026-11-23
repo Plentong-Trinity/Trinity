@@ -34,68 +34,39 @@ func LockBookingSchedule(ctx context.Context, tx *sql.Tx) error {
 }
 
 func HasRoomBookingConflict(ctx context.Context, tx *sql.Tx, rooms []string, startOn, endOn time.Time) (bool, error) {
-	return hasRoomBookingConflict(ctx, tx, rooms, "$2", "$3", startOn, endOn)
-}
-
-func HasLocalRoomBookingConflict(
-	ctx context.Context,
-	tx *sql.Tx,
-	rooms []string,
-	startDate, startTime, endDate, endTime string,
-) (bool, error) {
-	startExpression := "(($2::text || ' ' || $3::text)::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur')"
-	endExpression := "(($4::text || ' ' || $5::text)::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur')"
-	return hasRoomBookingConflict(
-		ctx, tx, rooms, startExpression, endExpression,
-		startDate, startTime, endDate, endTime,
-	)
-}
-
-func hasRoomBookingConflict(
-	ctx context.Context,
-	tx *sql.Tx,
-	rooms []string,
-	startExpression, endExpression string,
-	args ...interface{},
-) (bool, error) {
-	query := fmt.Sprintf(`
+	query := `
 		SELECT EXISTS (
 			SELECT 1
 			FROM "Booking"
 			WHERE room && $1::varchar[]
-				AND start_on < %s
-				AND end_on > %s
+				AND start_on < $3
+				AND end_on > $2
 				AND COALESCE(lower(status::text), 'pending') NOT IN ('denied', 'rejected', 'declined')
 		)
-	`, endExpression, startExpression)
-	queryArgs := append([]interface{}{pq.Array(rooms)}, args...)
+	`
 	var conflict bool
-	if err := tx.QueryRowContext(ctx, query, queryArgs...).Scan(&conflict); err != nil {
+	if err := tx.QueryRowContext(ctx, query, pq.Array(rooms), startOn, endOn).Scan(&conflict); err != nil {
 		return false, fmt.Errorf("failed to check booking conflicts: %w", err)
 	}
 	return conflict, nil
 }
 
-func (r *BookingRepository) Create(ctx context.Context, userID string, request models.CreateRoomBookingRequest) (*models.RoomBooking, error) {
-	var booking models.RoomBooking
-	var endDate sql.NullString
-	var denialReason sql.NullString
-	var rooms pq.StringArray
-	if request.EndDate == "" {
-		request.EndDate = request.Date
-	}
-
+func (r *BookingRepository) CreateBooking(
+	ctx context.Context,
+	userID string,
+	request models.CreateBookingRequest,
+) (*models.RoomBooking, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to start booking transaction: %w", err)
+		return nil, fmt.Errorf("start booking transaction: %w", err)
 	}
 	defer tx.Rollback()
 
 	if err := LockBookingSchedule(ctx, tx); err != nil {
 		return nil, err
 	}
-	conflict, err := HasLocalRoomBookingConflict(
-		ctx, tx, request.Rooms, request.Date, request.StartTime, request.EndDate, request.EndTime,
+	conflict, err := HasRoomBookingConflict(
+		ctx, tx, request.Room, request.StartOn.UTC(), request.EndOn.UTC(),
 	)
 	if err != nil {
 		return nil, err
@@ -105,40 +76,49 @@ func (r *BookingRepository) Create(ctx context.Context, userID string, request m
 	}
 
 	query := `
-		INSERT INTO "Booking" (
-			name, phone, pax, room, department, description, start_on, end_on, user_id
-		)
-		SELECT $1, COALESCE(users.phone, ''), $2, $3, $4, $5,
-			($6::text || ' ' || $7::text)::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
-			($8::text || ' ' || $9::text)::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur', $10
-		FROM users
-		WHERE users.id = $10
-		RETURNING id, name, department, room,
-			TO_CHAR(start_on AT TIME ZONE 'Asia/Kuala_Lumpur', 'YYYY-MM-DD'),
-			TO_CHAR(end_on AT TIME ZONE 'Asia/Kuala_Lumpur', 'YYYY-MM-DD'),
-			TO_CHAR(start_on AT TIME ZONE 'Asia/Kuala_Lumpur', 'HH12:MI AM') || ' - ' ||
-			TO_CHAR(end_on AT TIME ZONE 'Asia/Kuala_Lumpur', 'HH12:MI AM'),
-			description, pax, status::text, COALESCE(deny_reason, '')
+		INSERT INTO "Booking" (user_id, name, phone, pax, room, department, description, start_on, end_on)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		RETURNING id
 	`
-	err = tx.QueryRowContext(ctx, query,
-		request.Requester, request.Participants, pq.Array(request.Rooms), request.Ministry,
-		request.Purpose, request.Date, request.StartTime, request.EndDate, request.EndTime, userID,
-	).Scan(
-		&booking.ID, &booking.Requester, &booking.Ministry, &rooms, &booking.Date,
-		&endDate, &booking.Time, &booking.Purpose, &booking.Participants, &booking.Status,
-		&denialReason,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create booking: %w", err)
+	var bookingID string
+	if err := tx.QueryRowContext(
+		ctx,
+		query,
+		userID,
+		strings.TrimSpace(request.Name),
+		strings.TrimSpace(request.Phone),
+		request.Pax,
+		pq.Array(request.Room),
+		strings.TrimSpace(request.Department),
+		strings.TrimSpace(request.Description),
+		request.StartOn.UTC(),
+		request.EndOn.UTC(),
+	).Scan(&bookingID); err != nil {
+		return nil, fmt.Errorf("insert booking: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("failed to commit booking: %w", err)
+		return nil, fmt.Errorf("commit booking: %w", err)
 	}
-	booking.Room = strings.Join(rooms, ", ")
-	booking.EndDate = endDate.String
-	booking.Status = normalizeBookingStatus(booking.Status)
-	booking.DenialReason = denialReason.String
-	return &booking, nil
+
+	location := time.FixedZone("MYT", 8*60*60)
+	startOn := request.StartOn.In(location)
+	endOn := request.EndOn.In(location)
+	booking := &models.RoomBooking{
+		ID:           bookingID,
+		Requester:    strings.TrimSpace(request.Name),
+		Ministry:     strings.TrimSpace(request.Department),
+		Room:         strings.Join(request.Room, ", "),
+		Date:         startOn.Format("2006-01-02"),
+		EndDate:      endOn.Format("2006-01-02"),
+		Time:         startOn.Format("03:04 PM") + " - " + endOn.Format("03:04 PM"),
+		Purpose:      strings.TrimSpace(request.Description),
+		Participants: request.Pax,
+		Status:       "pending",
+	}
+	if booking.EndDate == booking.Date {
+		booking.EndDate = ""
+	}
+	return booking, nil
 }
 
 const bookingListSelect = `
@@ -281,6 +261,24 @@ func (r *BookingRepository) UpdateStatus(ctx context.Context, id, status, denial
 	booking.Status = normalizeBookingStatus(booking.Status)
 	booking.DenialReason = reason.String
 	return &booking, nil
+}
+
+func (r *BookingRepository) GetApplicantContact(ctx context.Context, bookingID string) (string, string, error) {
+	var name string
+	var email string
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(NULLIF(users.name, ''), booking.name), users.email
+		FROM "Booking" AS booking
+		JOIN users ON users.id = booking.user_id
+		WHERE booking.id = $1
+	`, bookingID).Scan(&name, &email)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return "", "", fmt.Errorf("booking applicant not found")
+		}
+		return "", "", fmt.Errorf("failed to load booking applicant: %w", err)
+	}
+	return name, email, nil
 }
 
 func (r *BookingRepository) databaseStatus(ctx context.Context, status string) (string, error) {

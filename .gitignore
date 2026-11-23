@@ -28,6 +28,8 @@ yarn-error.log*
 .env*.local
 .env
 .env.example
+/trinity-backend/credentials.json
+/trinity-backend/token.json
 
 # vercel
 .vercel

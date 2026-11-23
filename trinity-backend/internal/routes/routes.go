@@ -41,7 +41,6 @@ func Register(r *gin.Engine) {
 
 	roomBookings := r.Group("/api/room-bookings", middleware.RequestLogger(), middleware.JWTAuth())
 	roomBookings.GET("/calendar", handlers.ListCalendarEvents)
-	roomBookings.POST("", handlers.CreateRoomBooking)
 
 	adminRoomBookings := r.Group(
 		"/api/room-bookings",

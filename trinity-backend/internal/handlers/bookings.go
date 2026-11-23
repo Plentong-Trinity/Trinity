@@ -3,59 +3,21 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
+
 	"github.com/gin-gonic/gin"
 	"github.com/johnman136/Trinity/trinity-backend/internal/db"
+	emailservice "github.com/johnman136/Trinity/trinity-backend/internal/email"
 	"github.com/johnman136/Trinity/trinity-backend/internal/models"
 	"github.com/johnman136/Trinity/trinity-backend/internal/repository"
-	"github.com/lib/pq"
 )
-
-func CreateRoomBooking(c *gin.Context) {
-	var request models.CreateRoomBookingRequest
-	if err := c.ShouldBindJSON(&request); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid booking data"})
-		return
-	}
-	if _, err := time.Parse("2006-01-02", request.Date); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Booking date must use YYYY-MM-DD format"})
-		return
-	}
-	if request.EndDate != "" {
-		endDate, err := time.Parse("2006-01-02", request.EndDate)
-		if err != nil || endDate.Before(mustParseDate(request.Date)) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "End date must be on or after the booking date"})
-			return
-		}
-	}
-	if db.DB == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Booking service unavailable"})
-		return
-	}
-	claims, ok := c.Get("claims")
-	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
-		return
-	}
-	userID := claims.(*Claims).UserID
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
-	defer cancel()
-
-	booking, err := repository.NewBookingRepository().Create(ctx, userID, request)
-	if err != nil {
-		if errors.Is(err, repository.ErrBookingConflict) {
-			c.JSON(http.StatusConflict, gin.H{"error": "One or more selected rooms are already booked during this time"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save booking"})
-		return
-	}
-	c.JSON(http.StatusCreated, booking)
-}
 
 func ListUserBookings(c *gin.Context) {
 	userID := c.GetString("user_id")
@@ -157,10 +119,11 @@ func UpdateRoomBookingStatus(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Booking service unavailable"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()
 
-	booking, err := repository.NewBookingRepository().UpdateStatus(
+	bookingRepo := repository.NewBookingRepository()
+	booking, err := bookingRepo.UpdateStatus(
 		ctx, c.Param("id"), request.Status, request.DenialReason,
 	)
 	if err != nil {
@@ -171,88 +134,73 @@ func UpdateRoomBookingStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update booking"})
 		return
 	}
+	if err := sendBookingStatusEmail(ctx, bookingRepo, booking, request.DenialReason, c.GetString("email")); err != nil {
+		log.Printf("booking %s status updated but requester email failed: %v", booking.ID, err)
+		booking.NotificationError = "Booking status was updated, but the requester email could not be sent."
+	}
 	c.JSON(http.StatusOK, booking)
 }
 
-func mustParseDate(value string) time.Time {
-	parsed, _ := time.Parse("2006-01-02", value)
-	return parsed
+func sendBookingStatusEmail(
+	ctx context.Context,
+	bookingRepo *repository.BookingRepository,
+	booking *models.RoomBooking,
+	denialReason, replyTo string,
+) error {
+	applicantName, applicantEmail, err := bookingRepo.GetApplicantContact(ctx, booking.ID)
+	if err != nil {
+		return err
+	}
+
+	startTime, endTime, found := strings.Cut(booking.Time, " - ")
+	if !found {
+		return fmt.Errorf("booking %s has an invalid time range", booking.ID)
+	}
+
+	adminReply := "Your booking request is pending review."
+	switch booking.Status {
+	case "approved":
+		adminReply = "Your booking request has been approved."
+	case "denied":
+		adminReply = denialReason
+	}
+	date := booking.Date
+	if booking.EndDate != "" && booking.EndDate != booking.Date {
+		date += " - " + booking.EndDate
+	}
+
+	caser := cases.Title(language.English)
+
+	data := emailservice.BookingEmailData{
+		Subject:          fmt.Sprintf("Booking update - %s", booking.ID),
+		ApplicantName:    applicantName,
+		ApplicantEmail:   applicantEmail,
+		BookingReference: booking.ID,
+		BookingStatus:    caser.String(booking.Status),
+		Venue:            booking.Room,
+		BookingDate:      date,
+		StartTime:        strings.TrimSpace(startTime),
+		EndTime:          strings.TrimSpace(endTime),
+		AdminReply:       adminReply,
+	}
+	message, err := emailservice.RenderBookingStatusEmail(data, "booking_status")
+	if err != nil {
+		return err
+	}
+	return emailservice.NewSender().SendHTML(
+		ctx, applicantEmail, replyTo, "Trinity Administration", data.Subject, message,
+	)
 }
 
-// BookingRequest contains the payload used to create a booking row.
-// It accepts the expected field names and also tolerates the common typo "depratment"
-// and "strat_on" to keep client integrations flexible.
-type BookingRequest struct {
-	Name        string    `json:"name" binding:"required"`
-	Phone       string    `json:"phone" binding:"required"`
-	Pax         int       `json:"pax" binding:"required"`
-	Room        []string  `json:"room" binding:"required"`
-	Department  string    `json:"department"`
-	Depratment  string    `json:"depratment,omitempty"`
-	Description string    `json:"description" binding:"required"`
-	StartOn     time.Time `json:"start_on"`
-	StratOn     time.Time `json:"strat_on,omitempty"`
-	EndOn       time.Time `json:"end_on" binding:"required"`
-}
-
-func (r *BookingRequest) normalize() {
-	if strings.TrimSpace(r.Department) == "" {
-		r.Department = strings.TrimSpace(r.Depratment)
-	}
-	if r.StartOn.IsZero() && !r.StratOn.IsZero() {
-		r.StartOn = r.StratOn
-	}
-}
-
-func (r *BookingRequest) validate() error {
-	if strings.TrimSpace(r.Name) == "" {
-		return errors.New("name is required")
-	}
-	if strings.TrimSpace(r.Phone) == "" {
-		return errors.New("phone is required")
-	}
-	phoneRegex := regexp.MustCompile(`^[\+]?[(]?[0-9]{1,4}[)]?[-\s\.\/0-9]*$`)
-	if !phoneRegex.MatchString(strings.TrimSpace(r.Phone)) {
-		return errors.New("phone number is invalid")
-	}
-	if r.Pax <= 0 {
-		return errors.New("pax must be greater than 0")
-	}
-	if len(r.Room) == 0 {
-		return errors.New("room is required")
-	}
-	for _, room := range r.Room {
-		if strings.TrimSpace(room) == "" {
-			return errors.New("room values cannot be empty")
-		}
-	}
-	if strings.TrimSpace(r.Department) == "" {
-		return errors.New("department is required")
-	}
-	if strings.TrimSpace(r.Description) == "" {
-		return errors.New("description is required")
-	}
-	if r.StartOn.IsZero() {
-		return errors.New("start_on is required")
-	}
-	if r.EndOn.IsZero() {
-		return errors.New("end_on is required")
-	}
-	if !r.EndOn.After(r.StartOn) {
-		return errors.New("end_on must be after start_on")
-	}
-	return nil
-}
-
-// CreateBooking inserts a booking request into the Booking table.
+// CreateBooking handles the user-facing booking submission endpoint.
 func CreateBooking(c *gin.Context) {
-	var payload BookingRequest
+	var payload models.CreateBookingRequest
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	payload.normalize()
-	if err := payload.validate(); err != nil {
+	payload.Normalize()
+	if err := payload.Validate(); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -261,7 +209,7 @@ func CreateBooking(c *gin.Context) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()
 
 	userID, exists := c.Get("user_id")
@@ -275,61 +223,27 @@ func CreateBooking(c *gin.Context) {
 		return
 	}
 
-	tx, err := db.DB.BeginTx(ctx, nil)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create booking"})
-		return
-	}
-	defer tx.Rollback()
-
-	if err := repository.LockBookingSchedule(ctx, tx); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check booking availability"})
-		return
-	}
-	conflict, err := repository.HasRoomBookingConflict(
-		ctx, tx, payload.Room, payload.StartOn.UTC(), payload.EndOn.UTC(),
-	)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check booking availability"})
-		return
-	}
-	if conflict {
+	booking, err := repository.NewBookingRepository().CreateBooking(ctx, userIDStr, payload)
+	if errors.Is(err, repository.ErrBookingConflict) {
 		c.JSON(http.StatusConflict, gin.H{
 			"error": "One or more selected rooms are already booked during this time",
 		})
 		return
 	}
-
-	query := `
-		INSERT INTO "Booking" (user_id, name, phone, pax, room, department, description, start_on, end_on)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		RETURNING id
-	`
-	var bookingID string
-	if err := tx.QueryRowContext(
-		ctx,
-		query,
-		userIDStr,
-		strings.TrimSpace(payload.Name),
-		strings.TrimSpace(payload.Phone),
-		payload.Pax,
-		pq.Array(payload.Room),
-		strings.TrimSpace(payload.Department),
-		strings.TrimSpace(payload.Description),
-		payload.StartOn.UTC(),
-		payload.EndOn.UTC(),
-	).Scan(&bookingID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create booking: " + err.Error()})
-		return
-	}
-	if err := tx.Commit(); err != nil {
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create booking"})
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{
+	notificationError := ""
+	if err := sendBookingReceivedEmail(ctx, booking, c.GetString("email")); err != nil {
+		log.Printf("booking %s was created but confirmation email failed: %v", booking.ID, err)
+		notificationError = "Booking was submitted, but the confirmation email could not be sent."
+	}
+
+	response := gin.H{
 		"message":    "Booking created successfully",
-		"booking_id": bookingID,
+		"booking_id": booking.ID,
 		"data": gin.H{
 			"name":        strings.TrimSpace(payload.Name),
 			"phone":       strings.TrimSpace(payload.Phone),
@@ -340,5 +254,43 @@ func CreateBooking(c *gin.Context) {
 			"start_on":    payload.StartOn.UTC(),
 			"end_on":      payload.EndOn.UTC(),
 		},
-	})
+	}
+	if notificationError != "" {
+		response["notification_error"] = notificationError
+	}
+	c.JSON(http.StatusCreated, response)
+}
+
+func sendBookingReceivedEmail(
+	ctx context.Context,
+	booking *models.RoomBooking,
+	applicantEmail string,
+) error {
+	startTime, endTime, found := strings.Cut(booking.Time, " - ")
+	if !found {
+		return fmt.Errorf("booking %s has an invalid time range", booking.ID)
+	}
+
+	date := booking.Date
+	if booking.EndDate != "" && booking.EndDate != booking.Date {
+		date += " - " + booking.EndDate
+	}
+	data := emailservice.BookingEmailData{
+		Subject:          fmt.Sprintf("Booking received - %s", booking.ID),
+		ApplicantName:    booking.Requester,
+		ApplicantEmail:   applicantEmail,
+		BookingReference: booking.ID,
+		BookingStatus:    "Pending",
+		Venue:            booking.Room,
+		BookingDate:      date,
+		StartTime:        strings.TrimSpace(startTime),
+		EndTime:          strings.TrimSpace(endTime),
+	}
+	message, err := emailservice.RenderBookingStatusEmail(data, "received")
+	if err != nil {
+		return err
+	}
+	return emailservice.NewSender().SendHTML(
+		ctx, applicantEmail, "", "", data.Subject, message,
+	)
 }

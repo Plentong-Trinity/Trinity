@@ -246,7 +246,7 @@ export default function FormPage() {
       const startDateTime = selectedTime.start ? new Date(`${selectedDate}T${selectedTime.start}:00`) : new Date(`${selectedDate}T09:00:00`);
       const endDateTime = selectedTime.end ? new Date(`${selectedEndDate || selectedDate}T${selectedTime.end}:00`) : new Date(`${selectedEndDate || selectedDate}T10:00:00`);
 
-      await createBooking({
+      const booking = await createBooking({
         name: formData.applicant.trim(),
         phone: formData.contactNumber.trim(),
         pax: Number(formData.pax),
@@ -259,7 +259,9 @@ export default function FormPage() {
 
       const userRole = getRoleFromToken();
 
-      alert("Form submitted successfully!");
+      alert(booking.notification_error
+        ? `Form submitted successfully, but the confirmation email could not be sent. ${booking.notification_error}`
+        : "Form submitted successfully!")
       if (userRole === "admin") {
         router.push("/admin-dashboard");
       } else {
