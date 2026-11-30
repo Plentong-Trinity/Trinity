@@ -33,6 +33,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useRequireRole } from "@/hooks/use-auth"
+import { formatAdminVenueNames } from "@/lib/booking"
 import { LoadingPage } from "@/components/loading-page"
 import { getAuthHeader } from "@/lib/auth"
 import { WeekendMassEditor } from "@/components/mass/weekend-mass-editor"
@@ -413,7 +414,7 @@ function updateFixedMassRemarks(scheduleId: string, value: string) {
                       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                         <div className="space-y-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-semibold text-slate-900">{booking.room}</h3>
+                            <h3 className="font-semibold text-slate-900">{formatAdminVenueNames(booking.room)}</h3>
                             <Badge variant="outline" className={statusStyle[booking.status]}>
                               {booking.status}
                             </Badge>
@@ -422,7 +423,7 @@ function updateFixedMassRemarks(scheduleId: string, value: string) {
                           <p className="text-sm text-slate-600">
                             {booking.requester} • {booking.ministry}
                           </p>
-                          <p className="text-sm text-slate-600">{booking.room} · {booking.participants} people</p>
+                          <p className="text-sm text-slate-600">{formatAdminVenueNames(booking.room)} · {booking.participants} people</p>
 
                           <div className="flex flex-wrap gap-3 text-sm text-slate-600">
                             <span className="flex items-center gap-1">
@@ -656,7 +657,7 @@ function updateFixedMassRemarks(scheduleId: string, value: string) {
                 </div>
                 <div>
                   <p className="font-medium text-slate-900">Room</p>
-                  <p className="text-slate-600">{selectedBooking.room}</p>
+                  <p className="text-slate-600">{formatAdminVenueNames(selectedBooking.room)}</p>
                 </div>
                 <div>
                   <p className="font-medium text-slate-900">Date and time</p>
@@ -725,7 +726,7 @@ function updateFixedMassRemarks(scheduleId: string, value: string) {
                 <div className="mt-4 space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
                   <p><span className="font-semibold">Requester:</span> {pendingBooking.requester}</p>
                   <p><span className="font-semibold">Ministry:</span> {pendingBooking.ministry}</p>
-                  <p><span className="font-semibold">Room:</span> {pendingBooking.room}</p>
+                  <p><span className="font-semibold">Room:</span> {formatAdminVenueNames(pendingBooking.room)}</p>
                   <p><span className="font-semibold">Date and time:</span> {pendingBooking.date} • {pendingBooking.time}</p>
                   <p><span className="font-semibold">Purpose:</span> {pendingBooking.purpose}</p>
                   {pendingBooking.status === "denied" && pendingBooking.denial_reason && (
@@ -738,7 +739,7 @@ function updateFixedMassRemarks(scheduleId: string, value: string) {
                 <Label htmlFor="denial-reason">Reason for denial</Label>
                 <Textarea
                   id="denial-reason"
-                  className="font-sans normal-case resize-none"
+                  className="normal-case resize-none"
                   value={pendingBookingAction.denialReason}
                   onChange={(event) => updateDenialReason(event.target.value)}
                   placeholder="Explain why this booking is being denied..."

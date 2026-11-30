@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/dialog"
 import { useRequireRole } from "@/hooks/use-auth"
 import { decodeToken, getToken } from "@/lib/auth"
-import { deleteMyBooking, getMyBookings, type UserBookingRecord } from "@/lib/booking"
+import { deleteMyBooking, formatVenueNames, getMyBookings, type UserBookingRecord } from "@/lib/booking"
 import { cn } from "@/lib/utils"
 import { LoadingPage } from "@/components/loading-page"
 
@@ -54,30 +54,6 @@ type Booking = {
   participants: number
   status: BookingStatus
   denialReason?: string
-}
-
-const roomLabelsById: Record<string, string> = {
-  Park: "Parking Lot",
-  CN: "Canteen",
-  M: "St. Mary",
-  n: "St. Mary",
-  H1: "Hall 1",
-  H2: "Hall 2",
-  "1": "Room 1",
-  "2": "Room 2",
-  "3": "Room 3",
-  T: "Toilet",
-  SCT: "Sanctuary",
-  "4": "Room 4",
-  "5": "Room 5",
-  "6": "Room 6",
-  "7": "Room 7",
-  "8": "Room 8",
-  "9": "Room 9",
-  "10": "Room 10",
-  "11": "Room 11",
-  "12": "Room 12",
-  PH: "Parish House",
 }
 
 const statusStyles: Record<BookingStatus, string> = {
@@ -120,10 +96,7 @@ function mapBooking(record: UserBookingRecord): Booking {
 
   return {
     id: record.id,
-    room: record.room
-      .split(",")
-      .map((roomId) => roomLabelsById[roomId.trim()] || roomId.trim())
-      .join(", "),
+    room: formatVenueNames(record.room),
     ministry: record.ministry,
     date: record.date,
     time: record.time,

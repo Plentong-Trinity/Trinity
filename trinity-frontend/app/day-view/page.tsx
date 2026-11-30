@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from "@/components/ui/button";
 import { Clock } from "lucide-react";
 import { getToken, isTokenExpired, removeToken } from "@/lib/auth";
+import { formatVenueNames } from "@/lib/booking";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
 
@@ -73,31 +74,6 @@ const STATUS_COLORS: Record<RoomEvent["status"], { bg: string; text: string }> =
   pending: { bg: "#f59e0b", text: "#422006" },
   approved: { bg: "#10b981", text: "#ecfdf5" },
 };
-
-const ROOM_NAMES: Record<string, string> = {
-  Park: "Parking Lot",
-  CN: "Canteen",
-  M: "St. Mary",
-  H1: "Hall 1",
-  H2: "Hall 2",
-  "1": "Room 1",
-  "2": "Room 2",
-  "3": "Room 3",
-  "4": "Room 4",
-  "5": "Room 5",
-  "6": "Room 6",
-  "7": "Room 7",
-  "8": "Room 8",
-  "9": "Room 9",
-  "10": "Room 10",
-  "11": "Room 11",
-  "12": "Room 12",
-  SCT: "Sanctuary",
-};
-
-function getRoomName(roomId: string) {
-  return ROOM_NAMES[roomId] ?? roomId;
-}
 
 function timeToMinutes(time: string): number {
   const [hour, minute] = time.split(":").map(Number);
@@ -482,7 +458,7 @@ export default function Page() {
         date: dateParam ?? undefined,
         rooms: selectedRooms.map((roomId) => ({
           id: roomId,
-          name: getRoomName(roomId),
+          name: formatVenueNames(roomId),
           events: [],
         })),
       });
@@ -520,7 +496,7 @@ export default function Page() {
             )));
         const loadedRooms: RoomSchedule[] = loadedRoomIds.map((roomId) => ({
           id: roomId,
-          name: getRoomName(roomId),
+          name: formatVenueNames(roomId),
           events: [],
         }));
         const roomById = new Map(loadedRooms.map((room) => [room.id, room]));

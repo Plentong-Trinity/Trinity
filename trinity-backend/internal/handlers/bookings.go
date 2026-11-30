@@ -189,7 +189,7 @@ func sendBookingStatusEmail(
 		ApplicantEmail:   applicantEmail,
 		BookingReference: booking.ID,
 		BookingStatus:    caser.String(booking.Status),
-		Venue:            booking.Room,
+		Venue:            formatBookingVenue(booking.Room),
 		BookingDate:      date,
 		StartTime:        strings.TrimSpace(startTime),
 		EndTime:          strings.TrimSpace(endTime),
@@ -202,6 +202,43 @@ func sendBookingStatusEmail(
 	return emailservice.NewSender().SendHTML(
 		ctx, applicantEmail, replyTo, "Trinity Administration", data.Subject, message,
 	)
+}
+
+func formatBookingVenue(value string) string {
+	venueNamesByID := map[string]string{
+		"Park": "Parking Lot",
+		"CN":   "Canteen",
+		"M":    "St. Mary",
+		"n":    "St. Mary",
+		"H1":   "Hall 1",
+		"H2":   "Hall 2",
+		"T":    "Toilet",
+		"SCT":  "Sanctuary",
+		"PH":   "Parish House",
+		"1":    "Room 1",
+		"2":    "Room 2",
+		"3":    "Room 3",
+		"4":    "Room 4",
+		"5":    "Room 5",
+		"6":    "Room 6",
+		"7":    "Room 7",
+		"8":    "Room 8",
+		"9":    "Room 9",
+		"10":   "Room 10",
+		"11":   "Room 11",
+		"12":   "Room 12",
+	}
+
+	venues := strings.Split(value, ",")
+	for i, venueID := range venues {
+		venueID = strings.TrimSpace(venueID)
+		if fullName, ok := venueNamesByID[venueID]; ok {
+			venues[i] = fullName
+		} else {
+			venues[i] = venueID
+		}
+	}
+	return strings.Join(venues, ", ")
 }
 
 // CreateBooking handles the user-facing booking submission endpoint.
@@ -293,7 +330,7 @@ func sendBookingReceivedEmail(
 		ApplicantEmail:   applicantEmail,
 		BookingReference: booking.ID,
 		BookingStatus:    "Pending",
-		Venue:            booking.Room,
+		Venue:            formatBookingVenue(booking.Room),
 		BookingDate:      date,
 		StartTime:        strings.TrimSpace(startTime),
 		EndTime:          strings.TrimSpace(endTime),

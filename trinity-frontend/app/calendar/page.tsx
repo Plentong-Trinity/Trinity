@@ -15,6 +15,7 @@ import {
 import { Toaster, toast } from "sonner"
 import { useRouter, useSearchParams } from "next/navigation"
 import { getToken, isTokenExpired, removeToken } from "@/lib/auth"
+import { formatVenueNames } from "@/lib/booking"
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080"
 
@@ -190,7 +191,7 @@ export default function EventCalendarPage() {
             end_time,
             color: record.status.toLowerCase() === "approved" ? "green" as const : "orange" as const,
             time: `${formatTime(start_time)} - ${formatTime(end_time)}`,
-            location: record.location || undefined,
+            location: record.location ? formatVenueNames(record.location) : undefined,
             description: record.description || undefined,
           }
         }).filter((event) => !Number.isNaN(event.start_time.getTime()) && !Number.isNaN(event.end_time.getTime()))

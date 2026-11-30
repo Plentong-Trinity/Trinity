@@ -387,7 +387,7 @@ export default function FormPage() {
                     <Input 
                       id="applicant" 
                       placeholder="e.g. Paul Ho" 
-                      className="font-sans normal-case focus:ring-blue-500" 
+                      className="normal-case focus:ring-blue-500" 
                       required
                       value={formData.applicant} 
                       onChange={handleChange} 
@@ -402,7 +402,7 @@ export default function FormPage() {
                       id="contactNumber"
                       type="tel"
                       placeholder="e.g. +65 9123 4567"
-                      className="font-sans"
+                      className="normal-case"
                       required
                       value={formData.contactNumber}
                       onChange={handleChange}
@@ -410,7 +410,7 @@ export default function FormPage() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="pax" className="text-sm font-semibold">Expected Pax*</Label>
-                    <Input id="pax" type="number" placeholder="40" className="font-sans" required value={formData.pax} onChange={handleChange} min={1} />
+                    <Input id="pax" type="number" placeholder="40" className="" required value={formData.pax} onChange={handleChange} min={1} />
                   </div>
                 </div>
 
@@ -419,7 +419,7 @@ export default function FormPage() {
                   <Input 
                     id="ministry" 
                     placeholder="e.g. Outreach Team" 
-                    className="font-sans normal-case"
+                    className="normal-case"
                     required
                     value={formData.ministry} 
                     onChange={handleChange} 
@@ -432,7 +432,7 @@ export default function FormPage() {
                     id="purpose" 
                     rows={3} 
                     placeholder="Provide a detailed description of the meeting or event..." 
-                    className="font-sans normal-case resize-none"
+                    className=" normal-case resize-none"
                     required
                     value={formData.purpose} 
                     onChange={handleChange} 

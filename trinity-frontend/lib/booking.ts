@@ -2,6 +2,67 @@ import { getToken } from "@/lib/auth"
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080"
 
+const venueNamesById: Record<string, string> = {
+  Park: "Parking Lot",
+  CN: "Canteen",
+  M: "St. Mary",
+  n: "St. Mary",
+  H1: "Hall 1",
+  H2: "Hall 2",
+  T: "Toilet",
+  SCT: "Sanctuary",
+  PH: "Parish House",
+  "1": "Room 1",
+  "2": "Room 2",
+  "3": "Room 3",
+  "4": "Room 4",
+  "5": "Room 5",
+  "6": "Room 6",
+  "7": "Room 7",
+  "8": "Room 8",
+  "9": "Room 9",
+  "10": "Room 10",
+  "11": "Room 11",
+  "12": "Room 12",
+}
+
+export function formatVenueNames(value: string): string {
+  return value
+    .split(",")
+    .map((venueId) => {
+      const trimmedId = venueId.trim()
+      return venueNamesById[trimmedId] ?? trimmedId
+    })
+    .join(", ")
+}
+
+const adminVenueNamesById: Record<string, string> = {
+  H1: "H1",
+  H2: "H2",
+  "1": "R1",
+  "2": "R2",
+  "3": "R3",
+  "4": "R4",
+  "5": "R5",
+  "6": "R6",
+  "7": "R7",
+  "8": "R8",
+  "9": "R9",
+  "10": "R10",
+  "11": "R11",
+  "12": "R12",
+}
+
+export function formatAdminVenueNames(value: string): string {
+  return value
+    .split(",")
+    .map((venueId) => {
+      const trimmedId = venueId.trim()
+      return adminVenueNamesById[trimmedId] ?? venueNamesById[trimmedId] ?? trimmedId
+    })
+    .join(", ")
+}
+
 export interface BookingPayload {
   name: string
   phone: string

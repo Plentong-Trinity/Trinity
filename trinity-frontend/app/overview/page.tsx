@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import { getToken, isTokenExpired, removeToken } from "@/lib/auth"
 import { useRouter } from "next/navigation"
+import { formatVenueNames } from "@/lib/booking"
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080"
 
@@ -150,7 +151,7 @@ export default function EventCalendarPage() {
             status,
             color: getEventColor(0),
             time: `${formatTime(start_time)} - ${formatTime(end_time)}`,
-            location: record.location || undefined,
+            location: record.location ? formatVenueNames(record.location) : undefined,
             description: record.description || undefined,
           }]
         })
