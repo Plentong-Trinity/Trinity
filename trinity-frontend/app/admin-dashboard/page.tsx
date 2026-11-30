@@ -232,8 +232,9 @@ export default function AdminPage() {
           denial_reason: pendingBookingAction.denialReason.trim(),
         }),
       })
-      if (!response.ok) throw new Error("Could not update this booking.")
-      const updatedBooking = await response.json() as RoomBooking
+      const responseBody = await response.json() as RoomBooking & { error?: string }
+      if (!response.ok) throw new Error(responseBody.error ?? "Could not update this booking.")
+      const updatedBooking = responseBody
       setBookings((current) => current.map((booking) =>
         booking.id === updatedBooking.id ? updatedBooking : booking
       ))

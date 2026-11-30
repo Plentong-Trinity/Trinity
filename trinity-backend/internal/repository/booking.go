@@ -18,6 +18,7 @@ type BookingRepository struct {
 }
 
 var ErrBookingConflict = errors.New("booking conflicts with an existing booking")
+var ErrBookingOrderConflict = errors.New("an earlier booking request has priority")
 
 const bookingScheduleLockID int64 = 837192401
 
@@ -230,6 +231,60 @@ func (r *BookingRepository) UpdateStatus(ctx context.Context, id, status, denial
 		return nil, err
 	}
 
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("start booking status update: %w", err)
+	}
+	defer tx.Rollback()
+
+	if status == "approved" {
+		if err := LockBookingSchedule(ctx, tx); err != nil {
+			return nil, err
+		}
+
+		var approvedConflict, earlierRequest bool
+		err := tx.QueryRowContext(ctx, `
+			SELECT
+				EXISTS (
+					SELECT 1
+					FROM "Booking" AS existing
+					JOIN "Booking" AS requested ON requested.id = $1
+					WHERE existing.id <> requested.id
+						AND existing.room && requested.room
+						AND existing.start_on < requested.end_on
+						AND existing.end_on > requested.start_on
+						AND lower(existing.status::text) = 'approved'
+				),
+				EXISTS (
+					SELECT 1
+					FROM "Booking" AS earlier
+					JOIN "Booking" AS requested ON requested.id = $1
+					WHERE earlier.id <> requested.id
+						AND earlier.room && requested.room
+						AND earlier.start_on < requested.end_on
+						AND earlier.end_on > requested.start_on
+						AND COALESCE(lower(earlier.status::text), 'pending')
+							NOT IN ('denied', 'rejected', 'declined')
+						AND (
+							earlier.created_at < requested.created_at
+							OR (
+								earlier.created_at = requested.created_at
+								AND earlier.id::text < requested.id::text
+							)
+						)
+				)
+		`, id).Scan(&approvedConflict, &earlierRequest)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check booking approval order: %w", err)
+		}
+		if approvedConflict {
+			return nil, ErrBookingConflict
+		}
+		if earlierRequest {
+			return nil, ErrBookingOrderConflict
+		}
+	}
+
 	var booking models.RoomBooking
 	var endDate sql.NullString
 	var reason sql.NullString
@@ -245,7 +300,7 @@ func (r *BookingRepository) UpdateStatus(ctx context.Context, id, status, denial
 			TO_CHAR(end_on AT TIME ZONE 'Asia/Kuala_Lumpur', 'HH12:MI AM'),
 			description, pax, status::text, COALESCE(deny_reason, '')
 	`
-	err = r.db.QueryRowContext(ctx, query, id, databaseStatus, denialReason).Scan(
+	err = tx.QueryRowContext(ctx, query, id, databaseStatus, denialReason).Scan(
 		&booking.ID, &booking.Requester, &booking.Ministry, &rooms, &booking.Date,
 		&endDate, &booking.Time, &booking.Purpose, &booking.Participants, &booking.Status,
 		&reason,
@@ -255,6 +310,9 @@ func (r *BookingRepository) UpdateStatus(ctx context.Context, id, status, denial
 			return nil, fmt.Errorf("booking not found")
 		}
 		return nil, fmt.Errorf("failed to update booking: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit booking status update: %w", err)
 	}
 	booking.Room = strings.Join(rooms, ", ")
 	booking.EndDate = endDate.String

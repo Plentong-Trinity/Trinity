@@ -127,6 +127,18 @@ func UpdateRoomBookingStatus(c *gin.Context) {
 		ctx, c.Param("id"), request.Status, request.DenialReason,
 	)
 	if err != nil {
+		if errors.Is(err, repository.ErrBookingOrderConflict) {
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "An earlier overlapping booking request must be reviewed first (first-come, first-served).",
+			})
+			return
+		}
+		if errors.Is(err, repository.ErrBookingConflict) {
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "An overlapping booking has already been approved for this room and time.",
+			})
+			return
+		}
 		if err.Error() == "booking not found" {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Booking not found"})
 			return
